@@ -47,8 +47,42 @@ $currency = (string) ($form['currency'] ?? 'USD');
             </a>
         </div>
     <?php else: ?>
-        <form id="invoice-form" method="post" action="/invoices" data-currency="<?= e($currency) ?>" class="space-y-6">
+        <form id="invoice-form" method="post" action="/invoices" data-currency="<?= e($currency) ?>" data-csrf-token="<?= e($csrfToken) ?>" class="space-y-6">
             <input type="hidden" name="<?= e($csrfFieldName) ?>" value="<?= e($csrfToken) ?>">
+
+            <section class="rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 p-6 shadow-sm">
+                <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div class="flex items-start gap-3">
+                        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600 ring-1 ring-inset ring-indigo-200">
+                            <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+                            </svg>
+                        </span>
+                        <div>
+                            <h2 class="text-base font-semibold text-gray-900">Upload Invoice to Auto-Fill</h2>
+                            <p class="mt-1 text-sm text-gray-600">Upload a PDF or image of an invoice. We will read it and fill in the client, line items, and tax rate for you to review.</p>
+                        </div>
+                    </div>
+                    <div class="shrink-0">
+                        <input
+                            id="invoice-upload"
+                            type="file"
+                            accept=".pdf,application/pdf,image/jpeg,image/png,image/webp,image/gif"
+                            class="sr-only"
+                        >
+                        <label
+                            for="invoice-upload"
+                            class="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 focus-within:outline-none focus-within:ring-2 focus-within:ring-indigo-500 focus-within:ring-offset-2"
+                        >
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 16.5V3.75m0 0L7.5 8.25M12 3.75l4.5 4.5M3.75 16.5v2.25A2.25 2.25 0 006 21h12a2.25 2.25 0 002.25-2.25V16.5" />
+                            </svg>
+                            Choose invoice file
+                        </label>
+                    </div>
+                </div>
+                <div id="invoice-upload-status" class="mt-4 hidden" role="status" aria-live="polite"></div>
+            </section>
 
             <?php if (isset($errors['general'])): ?>
                 <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
@@ -75,6 +109,8 @@ $currency = (string) ($form['currency'] ?? 'USD');
                             <?php foreach ($clients as $client): ?>
                                 <option
                                     value="<?= e($client['id']) ?>"
+                                    data-client-name="<?= e($client['name']) ?>"
+                                    data-client-email="<?= e($client['email'] ?? '') ?>"
                                     <?= (int) ($form['client_id'] ?? 0) === (int) $client['id'] ? 'selected' : '' ?>
                                 >
                                     <?= e($client['name']) ?><?= !empty($client['company']) ? ' - ' . e($client['company']) : '' ?>
@@ -395,6 +431,10 @@ $currency = (string) ($form['currency'] ?? 'USD');
                 const discountOutput = document.getElementById('summary-discount');
                 const taxOutput = document.getElementById('summary-tax');
                 const totalOutput = document.getElementById('summary-total');
+                const uploadInput = document.getElementById('invoice-upload');
+                const uploadStatus = document.getElementById('invoice-upload-status');
+                const clientSelect = document.getElementById('client_id');
+                const csrfToken = form.dataset.csrfToken || '';
                 const numberFormatter = new Intl.NumberFormat(undefined, {
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2
@@ -479,6 +519,252 @@ $currency = (string) ($form['currency'] ?? 'USD');
                 });
 
                 form.addEventListener('input', updateTotals);
+
+                const uploadStatusClasses = {
+                    info: 'border-indigo-200 bg-indigo-50 text-indigo-700',
+                    success: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+                    warning: 'border-amber-200 bg-amber-50 text-amber-800',
+                    error: 'border-red-200 bg-red-50 text-red-700'
+                };
+
+                function setUploadStatus(message, tone) {
+                    if (!uploadStatus) {
+                        return;
+                    }
+
+                    uploadStatus.className = 'mt-4 rounded-xl border px-4 py-3 text-sm '
+                        + (uploadStatusClasses[tone] || uploadStatusClasses.info);
+                    uploadStatus.textContent = message;
+                }
+
+                function clearUploadStatus() {
+                    if (!uploadStatus) {
+                        return;
+                    }
+
+                    uploadStatus.className = 'mt-4 hidden';
+                    uploadStatus.textContent = '';
+                }
+
+                function normalizeText(value) {
+                    return String(value == null ? '' : value).trim().toLowerCase();
+                }
+
+                function findClientOption(name, email) {
+                    if (!clientSelect) {
+                        return null;
+                    }
+
+                    const options = Array.from(clientSelect.options).filter(function (option) {
+                        return option.value !== '';
+                    });
+                    const normalizedEmail = normalizeText(email);
+
+                    if (normalizedEmail !== '') {
+                        const emailMatch = options.find(function (option) {
+                            return normalizeText(option.dataset.clientEmail) === normalizedEmail;
+                        });
+
+                        if (emailMatch) {
+                            return emailMatch;
+                        }
+                    }
+
+                    const normalizedName = normalizeText(name);
+
+                    if (normalizedName === '') {
+                        return null;
+                    }
+
+                    const exactMatch = options.find(function (option) {
+                        return normalizeText(option.dataset.clientName) === normalizedName;
+                    });
+
+                    if (exactMatch) {
+                        return exactMatch;
+                    }
+
+                    return options.find(function (option) {
+                        const optionName = normalizeText(option.dataset.clientName);
+
+                        return optionName !== ''
+                            && (optionName.indexOf(normalizedName) !== -1
+                                || normalizedName.indexOf(optionName) !== -1);
+                    }) || null;
+                }
+
+                function addExtractedRow(item) {
+                    const fragment = template.content.cloneNode(true);
+                    const descriptionInput = fragment.querySelector('[data-item-description]');
+                    const quantityInput = fragment.querySelector('[data-item-quantity]');
+                    const priceInput = fragment.querySelector('[data-item-price]');
+
+                    if (descriptionInput) {
+                        descriptionInput.value = item.description == null ? '' : String(item.description);
+                    }
+
+                    if (quantityInput) {
+                        quantityInput.value = item.quantity == null || item.quantity === ''
+                            ? '1'
+                            : String(item.quantity);
+                    }
+
+                    if (priceInput) {
+                        priceInput.value = item.price == null || item.price === ''
+                            ? '0.00'
+                            : String(item.price);
+                    }
+
+                    itemsBody.appendChild(fragment);
+                }
+
+                function populateFromExtraction(data) {
+                    let missingClient = false;
+                    const clientOption = findClientOption(data.client_name, data.client_email);
+
+                    if (clientOption) {
+                        clientSelect.value = clientOption.value;
+                    } else {
+                        missingClient = normalizeText(data.client_name) !== ''
+                            || normalizeText(data.client_email) !== '';
+                    }
+
+                    Array.from(itemsBody.querySelectorAll('[data-item-row]')).forEach(function (row) {
+                        row.remove();
+                    });
+
+                    const extractedItems = Array.isArray(data.line_items) ? data.line_items : [];
+                    let addedRows = 0;
+
+                    extractedItems.forEach(function (item) {
+                        if (item && typeof item === 'object') {
+                            addExtractedRow(item);
+                            addedRows += 1;
+                        }
+                    });
+
+                    if (addedRows === 0) {
+                        itemsBody.appendChild(template.content.cloneNode(true));
+                    }
+
+                    if (data.tax_rate !== undefined && data.tax_rate !== null && data.tax_rate !== '') {
+                        taxInput.value = String(data.tax_rate);
+                    }
+
+                    updateTotals();
+
+                    if (missingClient) {
+                        const name = data.client_name ? String(data.client_name) : 'this client';
+                        const email = data.client_email ? ' (' + String(data.client_email) + ')' : '';
+
+                        setUploadStatus(
+                            'Invoice details extracted, but no matching client was found for '
+                                + name + email + '. Add the client or choose one manually.',
+                            'warning'
+                        );
+                    } else {
+                        setUploadStatus(
+                            'Invoice details extracted. Review the populated fields before saving.',
+                            'success'
+                        );
+                    }
+                }
+
+                function isAllowedInvoiceFile(file) {
+                    const allowedTypes = [
+                        'application/pdf',
+                        'image/jpeg',
+                        'image/png',
+                        'image/webp',
+                        'image/gif'
+                    ];
+
+                    return allowedTypes.indexOf(file.type) !== -1
+                        || /\.(pdf|jpe?g|png|webp|gif)$/i.test(file.name);
+                }
+
+                async function uploadInvoice(file) {
+                    if (csrfToken === '') {
+                        setUploadStatus('Your session token is missing. Refresh the page and try again.', 'error');
+                        return;
+                    }
+
+                    if (file.size > 10 * 1024 * 1024) {
+                        setUploadStatus('The invoice file must be 10 MB or smaller.', 'error');
+                        return;
+                    }
+
+                    if (!isAllowedInvoiceFile(file)) {
+                        setUploadStatus('Upload a PDF, JPEG, PNG, WebP, or GIF invoice file.', 'error');
+                        return;
+                    }
+
+                    const formData = new FormData();
+                    formData.append('invoice_file', file, file.name);
+
+                    if (uploadInput) {
+                        uploadInput.disabled = true;
+                    }
+
+                    setUploadStatus('Reading your invoice. This can take a few seconds...', 'info');
+
+                    try {
+                        const response = await fetch('/invoices/extract', {
+                            method: 'POST',
+                            headers: {
+                                'Accept': 'application/json',
+                                'X-CSRF-Token': csrfToken
+                            },
+                            body: formData,
+                            credentials: 'same-origin'
+                        });
+
+                        let payload = null;
+
+                        try {
+                            payload = await response.json();
+                        } catch (error) {
+                            payload = null;
+                        }
+
+                        if (!response.ok || !payload || payload.success !== true || !payload.data) {
+                            throw new Error(
+                                payload && payload.error
+                                    ? String(payload.error)
+                                    : 'The invoice could not be read.'
+                            );
+                        }
+
+                        populateFromExtraction(payload.data);
+                    } catch (error) {
+                        setUploadStatus(
+                            error && error.message
+                                ? String(error.message)
+                                : 'The invoice could not be read. Please try again.',
+                            'error'
+                        );
+                    } finally {
+                        if (uploadInput) {
+                            uploadInput.disabled = false;
+                            uploadInput.value = '';
+                        }
+                    }
+                }
+
+                if (uploadInput) {
+                    uploadInput.addEventListener('change', function () {
+                        const file = uploadInput.files && uploadInput.files[0];
+
+                        if (!file) {
+                            clearUploadStatus();
+
+                            return;
+                        }
+
+                        uploadInvoice(file);
+                    });
+                }
+
                 updateTotals();
             })();
         </script>

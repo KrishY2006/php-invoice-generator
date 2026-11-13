@@ -8,6 +8,7 @@ use App\Controllers\AuthController;
 use App\Controllers\ClientController;
 use App\Controllers\DashboardController;
 use App\Controllers\InvoiceController;
+use App\Controllers\InvoiceExtractionController;
 use App\Controllers\InvoiceLifecycleController;
 use App\Controllers\PdfController;
 use App\Controllers\SettingsController;
@@ -125,12 +126,14 @@ final class Router
         InvoiceController $invoiceController,
         InvoiceLifecycleController $lifecycleController,
         PdfController $pdfController,
+        InvoiceExtractionController $extractionController,
     ): void {
         $middleware = [[Auth::class, 'handle']];
 
         $this->get('/invoices', [$invoiceController, 'index'], $middleware);
         $this->get('/invoices/new', [$invoiceController, 'create'], $middleware);
         $this->post('/invoices', [$invoiceController, 'store'], $middleware);
+        $this->post('/invoices/extract', [$extractionController, 'extract'], $middleware);
         $this->get('/invoices/{id}', [$invoiceController, 'show'], $middleware);
         $this->post('/invoices/{id}/send', [$lifecycleController, 'send'], $middleware);
         $this->post('/invoices/{id}/pay', [$lifecycleController, 'pay'], $middleware);
