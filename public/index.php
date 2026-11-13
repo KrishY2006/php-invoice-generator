@@ -7,6 +7,7 @@ use App\Controllers\AuthController;
 use App\Controllers\ClientController;
 use App\Controllers\DashboardController;
 use App\Controllers\InvoiceController;
+use App\Controllers\InvoiceExtractionController;
 use App\Controllers\InvoiceLifecycleController;
 use App\Controllers\PdfController;
 use App\Controllers\SettingsController;
@@ -17,6 +18,7 @@ use App\Repositories\InvoiceRepository;
 use App\Repositories\SettingsRepository;
 use App\Router;
 use App\Services\InvoiceDocument;
+use App\Services\InvoiceExtractor;
 use App\Services\InvoiceNumber;
 use App\Services\Money;
 use App\Services\PdfRenderer;
@@ -84,6 +86,7 @@ try {
         $clientRepository,
         $settingsRepository
     );
+    $invoiceExtractionController = new InvoiceExtractionController(new InvoiceExtractor());
     $pdfController = new PdfController(
         $config,
         $invoiceDocument,
@@ -108,7 +111,8 @@ try {
     $router->registerInvoiceRoutes(
         $invoiceController,
         $invoiceLifecycleController,
-        $pdfController
+        $pdfController,
+        $invoiceExtractionController
     );
 
     $router->dispatch(
