@@ -6,6 +6,7 @@ namespace App;
 
 use App\Controllers\AuthController;
 use App\Controllers\ClientController;
+use App\Controllers\CrmSyncController;
 use App\Controllers\DashboardController;
 use App\Controllers\InvoiceController;
 use App\Controllers\InvoiceExtractionController;
@@ -110,13 +111,16 @@ final class Router
         }, $middleware);
     }
 
-    public function registerClientRoutes(ClientController $clientController): void
-    {
+    public function registerClientRoutes(
+        ClientController $clientController,
+        CrmSyncController $crmSyncController,
+    ): void {
         $middleware = [[Auth::class, 'handle']];
 
         $this->get('/clients', [$clientController, 'index'], $middleware);
         $this->get('/clients/new', [$clientController, 'create'], $middleware);
         $this->post('/clients', [$clientController, 'store'], $middleware);
+        $this->post('/clients/sync', [$crmSyncController, 'sync'], $middleware);
         $this->get('/clients/{id}/edit', [$clientController, 'edit'], $middleware);
         $this->post('/clients/{id}/edit', [$clientController, 'update'], $middleware);
         $this->post('/clients/{id}/delete', [$clientController, 'destroy'], $middleware);

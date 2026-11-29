@@ -60,14 +60,14 @@ $currency = (string) ($form['currency'] ?? 'USD');
                         </span>
                         <div>
                             <h2 class="text-base font-semibold text-gray-900">Upload Invoice to Auto-Fill</h2>
-                            <p class="mt-1 text-sm text-gray-600">Upload a PDF or image of an invoice. We will read it and fill in the client, line items, and tax rate for you to review.</p>
+                            <p class="mt-1 text-sm text-gray-600">Upload an image of an invoice (JPEG, PNG, WebP, or GIF). We will read it and fill in the client, line items, and tax rate for you to review.</p>
                         </div>
                     </div>
                     <div class="shrink-0">
                         <input
                             id="invoice-upload"
                             type="file"
-                            accept=".pdf,application/pdf,image/jpeg,image/png,image/webp,image/gif"
+                            accept="image/jpeg,image/png,image/webp,image/gif"
                             class="sr-only"
                         >
                         <label
@@ -672,7 +672,6 @@ $currency = (string) ($form['currency'] ?? 'USD');
 
                 function isAllowedInvoiceFile(file) {
                     const allowedTypes = [
-                        'application/pdf',
                         'image/jpeg',
                         'image/png',
                         'image/webp',
@@ -680,7 +679,7 @@ $currency = (string) ($form['currency'] ?? 'USD');
                     ];
 
                     return allowedTypes.indexOf(file.type) !== -1
-                        || /\.(pdf|jpe?g|png|webp|gif)$/i.test(file.name);
+                        || /\.(jpe?g|png|webp|gif)$/i.test(file.name);
                 }
 
                 async function uploadInvoice(file) {
@@ -695,7 +694,7 @@ $currency = (string) ($form['currency'] ?? 'USD');
                     }
 
                     if (!isAllowedInvoiceFile(file)) {
-                        setUploadStatus('Upload a PDF, JPEG, PNG, WebP, or GIF invoice file.', 'error');
+                        setUploadStatus('Upload a JPEG, PNG, WebP, or GIF invoice image.', 'error');
                         return;
                     }
 
