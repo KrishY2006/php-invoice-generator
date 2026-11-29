@@ -21,7 +21,7 @@ final class InvoiceExtractionController
         if (!$this->extractor->isConfigured()) {
             $this->respond(503, [
                 'success' => false,
-                'error' => 'Invoice extraction is not configured. Set EXTRACTION_API_URL and EXTRACTION_API_KEY.',
+                'error' => 'Invoice extraction is not configured. Set EXTRACTION_API_KEY.',
             ]);
 
             return;

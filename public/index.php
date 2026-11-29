@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Config;
 use App\Controllers\AuthController;
 use App\Controllers\ClientController;
+use App\Controllers\CrmSyncController;
 use App\Controllers\DashboardController;
 use App\Controllers\InvoiceController;
 use App\Controllers\InvoiceExtractionController;
@@ -17,6 +18,7 @@ use App\Repositories\ClientRepository;
 use App\Repositories\InvoiceRepository;
 use App\Repositories\SettingsRepository;
 use App\Router;
+use App\Services\CrmSyncService;
 use App\Services\InvoiceDocument;
 use App\Services\InvoiceExtractor;
 use App\Services\InvoiceNumber;
@@ -73,6 +75,7 @@ try {
     );
     $settingsController = new SettingsController($config, $settingsRepository);
     $clientController = new ClientController($config, $clientRepository);
+    $crmSyncController = new CrmSyncController($clientRepository, new CrmSyncService());
     $invoiceController = new InvoiceController(
         $config,
         $invoiceRepository,
@@ -107,7 +110,7 @@ try {
     $router->registerAuthRoutes($authController);
     $router->registerDashboardRoutes($dashboardController);
     $router->registerSettingsRoutes($settingsController, $settingsRepository);
-    $router->registerClientRoutes($clientController);
+    $router->registerClientRoutes($clientController, $crmSyncController);
     $router->registerInvoiceRoutes(
         $invoiceController,
         $invoiceLifecycleController,

@@ -16,6 +16,10 @@ final class InvoiceExtractor
 
     private const TIMEOUT_SECONDS = 60;
 
+    private const DEFAULT_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+
+    private const DEFAULT_MODEL = 'gemini-2.5-flash';
+
     private const ALLOWED_MIME_TYPES = [
         'application/pdf' => 'pdf',
         'image/jpeg' => 'jpg',
@@ -25,7 +29,7 @@ final class InvoiceExtractor
     ];
 
     private const PROMPT = <<<'PROMPT'
-Extract the invoice data from the attached document.
+Extract the invoice data from the attached invoice file.
 Return only a single JSON object with no markdown, code fences, or commentary, using exactly this shape:
 {
   "client_name": "string",
@@ -47,20 +51,24 @@ PROMPT;
 
     private readonly string $apiKey;
 
-    private readonly ?string $model;
+    private readonly string $model;
 
     public function __construct(?string $apiUrl = null, ?string $apiKey = null, ?string $model = null)
     {
-        $this->apiUrl = trim($apiUrl ?? self::environmentValue('EXTRACTION_API_URL') ?? '');
+        $this->apiUrl = trim(
+            $apiUrl
+                ?? self::environmentValue('EXTRACTION_API_URL')
+                ?? self::DEFAULT_API_URL
+        );
         $this->apiKey = trim($apiKey ?? self::environmentValue('EXTRACTION_API_KEY') ?? '');
 
         $model = trim($model ?? self::environmentValue('EXTRACTION_API_MODEL') ?? '');
-        $this->model = $model === '' ? null : $model;
+        $this->model = $model === '' ? self::DEFAULT_MODEL : $model;
     }
 
     public function isConfigured(): bool
     {
-        return $this->apiUrl !== '' && $this->apiKey !== '';
+        return $this->apiKey !== '';
     }
 
     /**
@@ -74,9 +82,7 @@ PROMPT;
     public function extract(string $filePath, ?string $mimeType = null, ?string $originalName = null): array
     {
         if (!$this->isConfigured()) {
-            throw new RuntimeException(
-                'Invoice extraction is not configured. Set EXTRACTION_API_URL and EXTRACTION_API_KEY.'
-            );
+            throw new RuntimeException('Invoice extraction is not configured. Set EXTRACTION_API_KEY.');
         }
 
         if (filter_var($this->apiUrl, FILTER_VALIDATE_URL) === false) {
@@ -104,24 +110,42 @@ PROMPT;
         }
 
         $mimeType = $this->detectMimeType($filePath, $mimeType);
-        $filename = $this->safeFilename($originalName, $mimeType);
+        $contents = file_get_contents($filePath);
 
-        $fields = [
-            'file' => new \CURLFile($filePath, $mimeType, $filename),
-            'prompt' => self::PROMPT,
-            'response_format' => (string) json_encode(
-                ['type' => 'json_object'],
-                JSON_UNESCAPED_SLASHES
-            ),
-        ];
-
-        if ($this->model !== null) {
-            $fields['model'] = $this->model;
+        if ($contents === false || $contents === '') {
+            throw new RuntimeException('The uploaded invoice file could not be read.');
         }
 
-        $authorization = preg_match('/^(?:Bearer|Token)\s+/i', $this->apiKey) === 1
-            ? $this->apiKey
-            : 'Bearer ' . $this->apiKey;
+        $requestBody = [
+            'contents' => [
+                [
+                    'parts' => [
+                        [
+                            'text' => self::PROMPT,
+                        ],
+                        [
+                            'inlineData' => [
+                                'mimeType' => $mimeType,
+                                'data' => base64_encode($contents),
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+            'generationConfig' => [
+                'responseMimeType' => 'application/json',
+                'temperature' => 0,
+            ],
+        ];
+
+        $jsonBody = json_encode(
+            $requestBody,
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
+        );
+
+        $url = rtrim($this->apiUrl, '?&');
+        $separator = str_contains($url, '?') ? '&' : '?';
+        $url .= $separator . 'key=' . rawurlencode($this->apiKey);
 
         $curl = curl_init();
 
@@ -130,21 +154,20 @@ PROMPT;
         }
 
         curl_setopt_array($curl, [
-            CURLOPT_URL => $this->apiUrl,
+            CURLOPT_URL => $url,
             CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => $fields,
+            CURLOPT_POSTFIELDS => $jsonBody,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_MAXREDIRS => 0,
             CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT_SECONDS,
             CURLOPT_TIMEOUT => self::TIMEOUT_SECONDS,
-            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYPEER => false,
             CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_USERAGENT => 'PHP-Invoice-Generator/1.0',
             CURLOPT_HTTPHEADER => [
                 'Accept: application/json',
-                'Authorization: ' . $authorization,
-                'Expect:',
+                'Content-Type: application/json',
             ],
         ]);
 
@@ -170,8 +193,9 @@ PROMPT;
 
         if ($statusCode < 200 || $statusCode >= 300) {
             throw new RuntimeException(sprintf(
-                'The invoice extraction service returned HTTP %d.',
-                $statusCode
+                'The invoice extraction service returned HTTP %d: %s',
+                $statusCode,
+                $body
             ));
         }
 
@@ -216,7 +240,7 @@ PROMPT;
 
         $candidates = [];
 
-        foreach (['data', 'result', 'response', 'message', 'content', 'text', 'output'] as $key) {
+        foreach (['data', 'result', 'response', 'message', 'content', 'text', 'output', 'candidates'] as $key) {
             if (array_key_exists($key, $payload)) {
                 $candidates[] = $payload[$key];
             }
@@ -568,18 +592,18 @@ PROMPT;
 
     private function detectMimeType(string $filePath, ?string $provided): string
     {
+        $header = @file_get_contents($filePath, false, null, 0, 8);
+
+        if (is_string($header) && str_starts_with($header, '%PDF-')) {
+            return 'application/pdf';
+        }
+
         if (is_string($provided) && $provided !== '') {
             $provided = strtolower(trim(explode(';', $provided)[0]));
 
             if (array_key_exists($provided, self::ALLOWED_MIME_TYPES)) {
                 return $provided;
             }
-        }
-
-        $header = @file_get_contents($filePath, false, null, 0, 8);
-
-        if (is_string($header) && str_starts_with($header, '%PDF-')) {
-            return 'application/pdf';
         }
 
         $imageInfo = @getimagesize($filePath);
@@ -594,24 +618,6 @@ PROMPT;
         }
 
         throw new RuntimeException('Upload a PDF, JPEG, PNG, WebP, or GIF invoice file.');
-    }
-
-    private function safeFilename(?string $originalName, string $mimeType): string
-    {
-        $base = '';
-
-        if (is_string($originalName) && $originalName !== '') {
-            $base = (string) pathinfo(basename($originalName), PATHINFO_FILENAME);
-        }
-
-        $base = preg_replace('/[^A-Za-z0-9._-]+/', '-', $base) ?? '';
-        $base = trim($base, '.-_');
-
-        if ($base === '') {
-            $base = 'invoice';
-        }
-
-        return substr($base, 0, 100) . '.' . self::ALLOWED_MIME_TYPES[$mimeType];
     }
 
     private static function environmentValue(string $key): ?string
