@@ -2,3 +2,4 @@
 vendor/
 storage/invoices.sqlite
 storage/logos/
+!storage/logos/.gitkeep
