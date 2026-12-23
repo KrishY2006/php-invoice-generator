@@ -30,7 +30,7 @@ final class Database
 
         $this->pdo->exec('PRAGMA foreign_keys = ON');
 
-        if ($isNewDatabase) {
+        if ($isNewDatabase || is_file($this->schemaPath)) {
             $this->initializeSchema();
         }
     }

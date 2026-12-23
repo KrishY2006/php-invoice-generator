@@ -5,16 +5,34 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Config;
+use App\Database;
 use App\Middleware\Auth;
 use App\Middleware\Csrf;
+use PDO;
 
 final class AuthController
 {
-    private const MAX_LOGIN_ATTEMPTS = 5;
-    private const LOCKOUT_SECONDS = 900;
+    private const ATTEMPT_WINDOW_SECONDS = 900;
+    private const RETENTION_SECONDS = 86400;
+    private const MAX_IP_ATTEMPTS = 5;
+    private const MAX_EMAIL_ATTEMPTS = 10;
+    private const INVALID_CREDENTIALS_MESSAGE = 'Invalid email or password.';
 
-    public function __construct(private readonly Config $config)
-    {
+    private readonly PDO $pdo;
+
+    public function __construct(
+        private readonly Config $config,
+        ?PDO $pdo = null,
+    ) {
+        if ($pdo === null) {
+            $database = new Database(
+                $config->dbPath(),
+                $config->basePath() . '/database/schema.sql'
+            );
+            $pdo = $database->pdo();
+        }
+
+        $this->pdo = $pdo;
     }
 
     public function showLogin(): void
@@ -40,29 +58,23 @@ final class AuthController
 
     public function login(): void
     {
-        $now = time();
-        $lockedUntil = (int) ($_SESSION['login_locked_until'] ?? 0);
+        $ip = trim((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+        $email = trim((string) ($_POST['email'] ?? ''));
+        $password = (string) ($_POST['password'] ?? '');
+        $normalizedEmail = strtolower($email);
+        $adminEmail = strtolower($this->config->adminEmail());
 
-        if ($lockedUntil > $now) {
-            $_SESSION['login_error'] = sprintf(
-                'Too many failed login attempts. Please try again in %d seconds.',
-                $lockedUntil - $now
-            );
+        if ($this->isLockedOut($ip, $normalizedEmail, $adminEmail)) {
+            $_SESSION['login_error'] = self::INVALID_CREDENTIALS_MESSAGE;
+            $_SESSION['login_old_email'] = $email;
 
             $this->redirect('/login');
 
             return;
         }
 
-        if ($lockedUntil > 0) {
-            unset($_SESSION['login_locked_until'], $_SESSION['login_attempts']);
-        }
-
-        $email = trim((string) ($_POST['email'] ?? ''));
-        $password = (string) ($_POST['password'] ?? '');
-
         if ($email === '' || $password === '') {
-            $this->recordFailedAttempt('Email and password are required.', $email);
+            $this->recordFailedAttempt('Email and password are required.', $ip, $normalizedEmail);
 
             return;
         }
@@ -74,14 +86,11 @@ final class AuthController
             session_regenerate_id(true);
 
             $_SESSION[Auth::SESSION_KEY] = $this->config->adminEmail();
-            $_SESSION['authenticated_at'] = $now;
+            $_SESSION['authenticated_at'] = time();
 
-            unset(
-                $_SESSION['login_attempts'],
-                $_SESSION['login_locked_until'],
-                $_SESSION['login_error'],
-                $_SESSION['login_old_email']
-            );
+            unset($_SESSION['login_error'], $_SESSION['login_old_email']);
+
+            $this->clearFailedAttempts($ip, $normalizedEmail, $adminEmail);
 
             Csrf::rotate();
 
@@ -90,7 +99,7 @@ final class AuthController
             return;
         }
 
-        $this->recordFailedAttempt('Invalid email or password.', $email);
+        $this->recordFailedAttempt(self::INVALID_CREDENTIALS_MESSAGE, $ip, $normalizedEmail);
     }
 
     public function logout(): void
@@ -115,25 +124,62 @@ final class AuthController
         $this->redirect('/login');
     }
 
-    private function recordFailedAttempt(string $message, string $email): void
+    private function isLockedOut(string $ip, string $email, string $adminEmail): bool
     {
-        $attempts = (int) ($_SESSION['login_attempts'] ?? 0) + 1;
-        $_SESSION['login_attempts'] = $attempts;
+        $windowStart = gmdate('Y-m-d\TH:i:s.v\Z', time() - self::ATTEMPT_WINDOW_SECONDS);
+
+        $statement = $this->pdo->prepare(
+            'SELECT
+                COALESCE(SUM(CASE WHEN ip = :ip THEN 1 ELSE 0 END), 0) AS ip_attempts,
+                COALESCE(SUM(CASE WHEN LOWER(email) IN (:email, :admin_email) THEN 1 ELSE 0 END), 0) AS email_attempts
+            FROM login_attempts
+            WHERE julianday(attempted_at) >= julianday(:window_start)'
+        );
+        $statement->execute([
+            ':ip' => $ip,
+            ':email' => $email,
+            ':admin_email' => $adminEmail,
+            ':window_start' => $windowStart,
+        ]);
+
+        $counts = $statement->fetch();
+
+        return (int) ($counts['ip_attempts'] ?? 0) >= self::MAX_IP_ATTEMPTS
+            || (int) ($counts['email_attempts'] ?? 0) >= self::MAX_EMAIL_ATTEMPTS;
+    }
+
+    private function recordFailedAttempt(string $message, string $ip, string $email): void
+    {
+        $statement = $this->pdo->prepare(
+            'INSERT INTO login_attempts (ip, email, attempted_at) VALUES (:ip, :email, :attempted_at)'
+        );
+        $statement->execute([
+            ':ip' => $ip,
+            ':email' => $email,
+            ':attempted_at' => gmdate('Y-m-d\TH:i:s.v\Z'),
+        ]);
+
+        $cutoff = gmdate('Y-m-d\TH:i:s.v\Z', time() - self::RETENTION_SECONDS);
+        $this->pdo->prepare(
+            'DELETE FROM login_attempts WHERE julianday(attempted_at) < julianday(:cutoff)'
+        )->execute([':cutoff' => $cutoff]);
+
+        $_SESSION['login_error'] = $message;
         $_SESSION['login_old_email'] = $email;
 
-        if ($attempts >= self::MAX_LOGIN_ATTEMPTS) {
-            $_SESSION['login_locked_until'] = time() + self::LOCKOUT_SECONDS;
-            $_SESSION['login_attempts'] = 0;
-            $_SESSION['login_error'] = 'Too many failed login attempts. Please try again later.';
-        } else {
-            $_SESSION['login_error'] = sprintf(
-                '%s %d attempt(s) remaining.',
-                $message,
-                self::MAX_LOGIN_ATTEMPTS - $attempts
-            );
-        }
-
         $this->redirect('/login');
+    }
+
+    private function clearFailedAttempts(string $ip, string $email, string $adminEmail): void
+    {
+        $statement = $this->pdo->prepare(
+            'DELETE FROM login_attempts WHERE ip = :ip OR LOWER(email) IN (:email, :admin_email)'
+        );
+        $statement->execute([
+            ':ip' => $ip,
+            ':email' => $email,
+            ':admin_email' => $adminEmail,
+        ]);
     }
 
     private function redirect(string $path): void

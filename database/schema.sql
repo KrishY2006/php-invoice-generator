@@ -60,8 +60,17 @@ CREATE TABLE IF NOT EXISTS invoice_items (
         ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS login_attempts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ip TEXT NOT NULL,
+    email TEXT NOT NULL,
+    attempted_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_clients_email ON clients (email);
 CREATE INDEX IF NOT EXISTS idx_invoices_client_id ON invoices (client_id);
 CREATE INDEX IF NOT EXISTS idx_invoices_status ON invoices (status);
 CREATE INDEX IF NOT EXISTS idx_invoices_issue_date ON invoices (issue_date);
 CREATE INDEX IF NOT EXISTS idx_invoice_items_invoice_id ON invoice_items (invoice_id);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_ip_attempted_at ON login_attempts (ip, attempted_at);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_email_attempted_at ON login_attempts (email, attempted_at);

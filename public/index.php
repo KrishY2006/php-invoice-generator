@@ -67,7 +67,7 @@ try {
     $invoiceDocument = new InvoiceDocument($invoiceRepository, $clientRepository, $settingsRepository);
 
     $router = new Router($basePath);
-    $authController = new AuthController($config);
+    $authController = new AuthController($config, $pdo);
     $dashboardController = new DashboardController(
         $config,
         $invoiceRepository,
