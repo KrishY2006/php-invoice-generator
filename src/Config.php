@@ -18,6 +18,7 @@ final class Config
     ];
 
     private const OPTIONAL_DEFAULTS = [
+        'APP_ENV' => 'production',
         'MAX_LOGO_KB' => '2048',
     ];
 
@@ -72,6 +73,11 @@ final class Config
     public function appUrl(): string
     {
         return $this->values['APP_URL'];
+    }
+
+    public function appEnv(): string
+    {
+        return $this->values['APP_ENV'];
     }
 
     public function adminEmail(): string

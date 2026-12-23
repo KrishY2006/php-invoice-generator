@@ -123,11 +123,15 @@ try {
         $_SERVER['REQUEST_URI'] ?? '/'
     );
 } catch (Throwable $exception) {
+    error_log((string) $exception);
+
     http_response_code(500);
     header('Content-Type: application/json; charset=utf-8');
 
     echo json_encode([
         'success' => false,
-        'error' => $exception->getMessage(),
+        'error' => (isset($config) && $config->appEnv() === 'local')
+            ? $exception->getMessage()
+            : 'Something went wrong.',
     ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 }

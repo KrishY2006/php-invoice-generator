@@ -191,11 +191,9 @@ PROMPT;
         }
 
         if ($statusCode < 200 || $statusCode >= 300) {
-            throw new RuntimeException(sprintf(
-                'The invoice extraction service returned HTTP %d: %s',
-                $statusCode,
-                $body
-            ));
+            error_log(sprintf('[extract] upstream HTTP %d: %s', $statusCode, substr($body, 0, 500)));
+
+            throw new RuntimeException('The extraction service returned an error. Please try again.');
         }
 
         return $this->normalizePayload($this->decodeResponse($body));
