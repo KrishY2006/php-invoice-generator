@@ -162,7 +162,6 @@ PROMPT;
             CURLOPT_MAXREDIRS => 0,
             CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT_SECONDS,
             CURLOPT_TIMEOUT => self::TIMEOUT_SECONDS,
-            CURLOPT_SSL_VERIFYPEER => false,
             CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_USERAGENT => 'PHP-Invoice-Generator/1.0',
             CURLOPT_HTTPHEADER => [
