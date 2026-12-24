@@ -52,3 +52,10 @@ if (!function_exists('redirect')) {
         exit;
     }
 }
+
+if (!function_exists('csvSafe')) {
+    function csvSafe(string $v): string
+    {
+        return ($v !== '' && strpbrk($v[0], "=+-@\t\r") !== false) ? "'" . $v : $v;
+    }
+}

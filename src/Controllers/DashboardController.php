@@ -49,38 +49,38 @@ final class DashboardController
         header('X-Content-Type-Options: nosniff');
 
         fputcsv($output, [
-            'Invoice Number',
-            'Status',
-            'Issue Date',
-            'Due Date',
-            'Currency',
-            'Client',
-            'Company',
-            'Subtotal',
-            'Discount',
-            'Tax',
-            'Total',
-            'Paid At',
-            'Created At',
-            'Notes',
+            csvSafe('Invoice Number'),
+            csvSafe('Status'),
+            csvSafe('Issue Date'),
+            csvSafe('Due Date'),
+            csvSafe('Currency'),
+            csvSafe('Client'),
+            csvSafe('Company'),
+            csvSafe('Subtotal'),
+            csvSafe('Discount'),
+            csvSafe('Tax'),
+            csvSafe('Total'),
+            csvSafe('Paid At'),
+            csvSafe('Created At'),
+            csvSafe('Notes'),
         ], ',', '"', '');
 
         foreach ($this->invoices->exportRows() as $invoice) {
             fputcsv($output, [
-                $this->csvText((string) ($invoice['invoice_number'] ?? '')),
-                $this->csvText((string) ($invoice['status'] ?? '')),
-                $this->csvText((string) ($invoice['issue_date'] ?? '')),
-                $this->csvText((string) ($invoice['due_date'] ?? '')),
-                $this->csvText((string) ($invoice['currency'] ?? '')),
-                $this->csvText((string) ($invoice['client_name'] ?? '')),
-                $this->csvText((string) ($invoice['client_company'] ?? '')),
+                csvSafe((string) ($invoice['invoice_number'] ?? '')),
+                csvSafe((string) ($invoice['status'] ?? '')),
+                csvSafe((string) ($invoice['issue_date'] ?? '')),
+                csvSafe((string) ($invoice['due_date'] ?? '')),
+                csvSafe((string) ($invoice['currency'] ?? '')),
+                csvSafe((string) ($invoice['client_name'] ?? '')),
+                csvSafe((string) ($invoice['client_company'] ?? '')),
                 $this->amount($invoice['subtotal_cents'] ?? 0),
                 $this->amount($invoice['discount_cents'] ?? 0),
                 $this->amount($invoice['tax_cents'] ?? 0),
                 $this->amount($invoice['total_cents'] ?? 0),
-                $this->csvText((string) ($invoice['paid_at'] ?? '')),
-                $this->csvText((string) ($invoice['created_at'] ?? '')),
-                $this->csvText((string) ($invoice['notes'] ?? '')),
+                csvSafe((string) ($invoice['paid_at'] ?? '')),
+                csvSafe((string) ($invoice['created_at'] ?? '')),
+                csvSafe((string) ($invoice['notes'] ?? '')),
             ], ',', '"', '');
         }
 
@@ -90,14 +90,5 @@ final class DashboardController
     private function amount(mixed $cents): string
     {
         return number_format(((int) $cents) / 100, 2, '.', '');
-    }
-
-    private function csvText(string $value): string
-    {
-        if ($value !== '' && preg_match('/^[=+\-@\t\r]/', $value) === 1) {
-            return "'" . $value;
-        }
-
-        return $value;
     }
 }
