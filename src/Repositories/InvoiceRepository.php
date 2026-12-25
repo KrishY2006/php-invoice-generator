@@ -258,6 +258,124 @@ final class InvoiceRepository
 
     /**
      * @param array{
+     *     id: int,
+     *     client_id: int,
+     *     issue_date: string,
+     *     due_date: string,
+     *     currency: string,
+     *     notes: string|null,
+     *     subtotal_cents: int,
+     *     discount_cents: int,
+     *     tax_cents: int,
+     *     total_cents: int,
+     *     client_snapshot: array<string, mixed>,
+     *     seller_snapshot: array<string, mixed>,
+     *     items: array<int, array{
+     *         description: string,
+     *         quantity_hundredths: int,
+     *         unit_price_cents: int,
+     *         total_cents: int
+     *     }>
+     * } $invoice
+     */
+    public function updateDraft(array $invoice): bool
+    {
+        $this->pdo->beginTransaction();
+
+        try {
+            $statement = $this->pdo->prepare(
+                "UPDATE invoices
+                 SET client_id = :client_id,
+                     issue_date = :issue_date,
+                     due_date = :due_date,
+                     currency = :currency,
+                     notes = :notes,
+                     subtotal_cents = :subtotal_cents,
+                     tax_cents = :tax_cents,
+                     discount_cents = :discount_cents,
+                     total_cents = :total_cents,
+                     client_snapshot = :client_snapshot,
+                     seller_snapshot = :seller_snapshot,
+                     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                 WHERE id = :id
+                   AND status = 'draft'"
+            );
+
+            $statement->execute([
+                'id' => $invoice['id'],
+                'client_id' => $invoice['client_id'],
+                'issue_date' => $invoice['issue_date'],
+                'due_date' => $invoice['due_date'],
+                'currency' => $invoice['currency'],
+                'notes' => $invoice['notes'],
+                'subtotal_cents' => $invoice['subtotal_cents'],
+                'tax_cents' => $invoice['tax_cents'],
+                'discount_cents' => $invoice['discount_cents'],
+                'total_cents' => $invoice['total_cents'],
+                'client_snapshot' => json_encode($invoice['client_snapshot'], JSON_THROW_ON_ERROR),
+                'seller_snapshot' => json_encode($invoice['seller_snapshot'], JSON_THROW_ON_ERROR),
+            ]);
+
+            if ($statement->rowCount() !== 1) {
+                $this->pdo->rollBack();
+
+                return false;
+            }
+
+            $deleteItems = $this->pdo->prepare('DELETE FROM invoice_items WHERE invoice_id = :invoice_id');
+            $deleteItems->execute(['invoice_id' => $invoice['id']]);
+
+            $itemStatement = $this->pdo->prepare(
+                'INSERT INTO invoice_items (
+                    invoice_id,
+                    description,
+                    quantity,
+                    unit_price_cents,
+                    total_cents,
+                    position,
+                    item_snapshot
+                ) VALUES (
+                    :invoice_id,
+                    :description,
+                    :quantity,
+                    :unit_price_cents,
+                    :total_cents,
+                    :position,
+                    :item_snapshot
+                )'
+            );
+
+            foreach ($invoice['items'] as $position => $item) {
+                $itemStatement->execute([
+                    'invoice_id' => $invoice['id'],
+                    'description' => $item['description'],
+                    'quantity' => number_format($item['quantity_hundredths'] / 100, 2, '.', ''),
+                    'unit_price_cents' => $item['unit_price_cents'],
+                    'total_cents' => $item['total_cents'],
+                    'position' => $position,
+                    'item_snapshot' => json_encode([
+                        'description' => $item['description'],
+                        'quantity_hundredths' => $item['quantity_hundredths'],
+                        'unit_price_cents' => $item['unit_price_cents'],
+                        'total_cents' => $item['total_cents'],
+                    ], JSON_THROW_ON_ERROR),
+                ]);
+            }
+
+            $this->pdo->commit();
+
+            return true;
+        } catch (Throwable $exception) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * @param array{
      *     client_id: int,
      *     invoice_prefix: string,
      *     issue_date: string,

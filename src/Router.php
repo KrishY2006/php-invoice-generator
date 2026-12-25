@@ -139,6 +139,8 @@ final class Router
         $this->post('/invoices', [$invoiceController, 'store'], $middleware);
         $this->post('/invoices/extract', [$extractionController, 'extract'], $middleware);
         $this->get('/invoices/{id}', [$invoiceController, 'show'], $middleware);
+        $this->get('/invoices/{id}/edit', [$invoiceController, 'edit'], $middleware);
+        $this->post('/invoices/{id}', [$invoiceController, 'update'], $middleware);
         $this->post('/invoices/{id}/send', [$lifecycleController, 'send'], $middleware);
         $this->post('/invoices/{id}/pay', [$lifecycleController, 'pay'], $middleware);
         $this->post('/invoices/{id}/void', [$lifecycleController, 'void'], $middleware);

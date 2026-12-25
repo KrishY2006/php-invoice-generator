@@ -81,11 +81,60 @@ final class InvoiceController
             'items' => [$this->blankItem()],
             'errors' => [],
             'itemErrors' => [],
+            'mode' => 'create',
+            'action' => '/invoices',
+            'submitLabel' => 'Save draft invoice',
+            'cancelPath' => '/invoices',
         ]);
     }
 
     public function store(): void
     {
+        $this->handleForm();
+    }
+
+    public function edit(string $id): void
+    {
+        $invoice = $this->findDraftOrFail($id, 'edit');
+
+        $clients = $this->clients->all();
+        $profile = $this->settings->get();
+        $form = $this->formFromInvoice($invoice);
+        $items = $this->itemsForForm($invoice);
+
+        if (!$this->clientExists($clients, (int) $form['client_id'])) {
+            $form['client_id'] = 0;
+        }
+
+        render($this->config->basePath(), 'invoices/create', [
+            'title' => 'Edit ' . (string) $invoice['invoice_number'],
+            'active' => 'invoices',
+            'clients' => $clients,
+            'profile' => $profile,
+            'form' => $form,
+            'items' => $items,
+            'errors' => [],
+            'itemErrors' => [],
+            'mode' => 'edit',
+            'invoice' => $invoice,
+            'action' => '/invoices/' . $invoice['id'],
+            'submitLabel' => 'Save changes',
+            'cancelPath' => '/invoices/' . $invoice['id'],
+        ]);
+    }
+
+    public function update(string $id): void
+    {
+        $invoice = $this->findDraftOrFail($id, 'update');
+        $this->handleForm($invoice);
+    }
+
+    /**
+     * @param array<string, mixed>|null $existingInvoice
+     */
+    private function handleForm(?array $existingInvoice = null): void
+    {
+        $isEdit = $existingInvoice !== null;
         $clients = $this->clients->all();
         $profile = $this->settings->get();
 
@@ -185,7 +234,7 @@ final class InvoiceController
             http_response_code(422);
 
             render($this->config->basePath(), 'invoices/create', [
-                'title' => 'New Invoice',
+                'title' => $isEdit ? 'Edit ' . (string) $existingInvoice['invoice_number'] : 'New Invoice',
                 'active' => 'invoices',
                 'clients' => $clients,
                 'profile' => $profile,
@@ -193,14 +242,18 @@ final class InvoiceController
                 'items' => $items,
                 'errors' => $errors,
                 'itemErrors' => $itemErrors,
+                'mode' => $isEdit ? 'edit' : 'create',
+                'invoice' => $existingInvoice,
+                'action' => $isEdit ? '/invoices/' . $existingInvoice['id'] : '/invoices',
+                'submitLabel' => $isEdit ? 'Save changes' : 'Save draft invoice',
+                'cancelPath' => $isEdit ? '/invoices/' . $existingInvoice['id'] : '/invoices',
             ]);
 
             return;
         }
 
-        $result = $this->invoices->save([
+        $payload = [
             'client_id' => $form['client_id'],
-            'invoice_prefix' => $this->invoicePrefix($profile),
             'issue_date' => $form['issue_date'],
             'due_date' => $form['due_date'],
             'currency' => $form['currency'],
@@ -212,11 +265,138 @@ final class InvoiceController
             'client_snapshot' => $client,
             'seller_snapshot' => $profile,
             'items' => $normalizedItems,
+        ];
+
+        if ($isEdit) {
+            $invoiceId = (int) $existingInvoice['id'];
+            $updated = $this->invoices->updateDraft([
+                'id' => $invoiceId,
+                ...$payload,
+            ]);
+
+            if (!$updated) {
+                $this->draftMutationRejected($invoiceId);
+            }
+
+            $_SESSION['flash_success'] = 'Draft invoice ' . (string) $existingInvoice['invoice_number'] . ' updated.';
+
+            redirect('/invoices/' . $invoiceId);
+        }
+
+        $result = $this->invoices->save([
+            'invoice_prefix' => $this->invoicePrefix($profile),
+            ...$payload,
         ]);
 
         $_SESSION['flash_success'] = 'Draft invoice ' . $result['invoice_number'] . ' created.';
 
         redirect('/invoices');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function findDraftOrFail(string $id, string $action): array
+    {
+        $invoice = $this->findInvoiceById($id);
+
+        if ($invoice === null) {
+            $this->notFound();
+        }
+
+        if ((string) ($invoice['status'] ?? '') === 'draft') {
+            return $invoice;
+        }
+
+        if ($action === 'edit') {
+            $_SESSION['flash_error'] = 'Only draft invoices can be edited.';
+
+            redirect('/invoices/' . $invoice['id']);
+        }
+
+        $this->draftMutationRejected((int) $invoice['id']);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function findInvoiceById(string $id): ?array
+    {
+        if (preg_match('/^\d+$/', $id) !== 1) {
+            return null;
+        }
+
+        $invoiceId = (int) $id;
+
+        if ($invoiceId <= 0) {
+            return null;
+        }
+
+        return $this->documents->find($invoiceId);
+    }
+
+    /**
+     * @param array<string, mixed> $invoice
+     * @return array<string, string|int>
+     */
+    private function formFromInvoice(array $invoice): array
+    {
+        $subtotalCents = (int) ($invoice['subtotal_cents'] ?? 0);
+        $discountCents = (int) ($invoice['discount_cents'] ?? 0);
+        $taxCents = (int) ($invoice['tax_cents'] ?? 0);
+        $discountRate = $subtotalCents > 0 ? (int) round(($discountCents * 10000) / $subtotalCents) : 0;
+        $discountedSubtotal = max(0, $subtotalCents - $discountCents);
+        $taxRate = $discountedSubtotal > 0 ? (int) round(($taxCents * 10000) / $discountedSubtotal) : 0;
+
+        return [
+            'client_id' => (int) ($invoice['client_id'] ?? 0),
+            'issue_date' => (string) ($invoice['issue_date'] ?? ''),
+            'due_date' => (string) ($invoice['due_date'] ?? ''),
+            'currency' => strtoupper((string) ($invoice['currency'] ?? 'USD')),
+            'notes' => (string) ($invoice['notes'] ?? ''),
+            'tax_rate' => $this->formatScaled($taxRate),
+            'discount' => $this->formatScaled($discountRate),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $invoice
+     * @return array<int, array{description: string, quantity: string, unit_price: string}>
+     */
+    private function itemsForForm(array $invoice): array
+    {
+        $items = [];
+
+        foreach (is_array($invoice['items'] ?? null) ? $invoice['items'] : [] as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+
+            $items[] = [
+                'description' => (string) ($item['description'] ?? ''),
+                'quantity' => $this->formatScaled((int) ($item['quantity_hundredths'] ?? 0)),
+                'unit_price' => $this->formatScaled((int) ($item['unit_price_cents'] ?? 0)),
+            ];
+        }
+
+        return $items === [] ? [$this->blankItem()] : $items;
+    }
+
+    private function formatScaled(int $scaled): string
+    {
+        return number_format(max(0, $scaled) / 100, 2, '.', '');
+    }
+
+    private function draftMutationRejected(int $invoiceId): never
+    {
+        http_response_code(409);
+        header('Content-Type: text/html; charset=utf-8');
+        render($this->config->basePath(), 'errors/404', [
+            'title' => 'Invoice Cannot Be Edited',
+            'active' => 'invoices',
+            'message' => 'This invoice is no longer a draft and cannot be edited.',
+        ]);
+        exit;
     }
 
     private function notFound(): never

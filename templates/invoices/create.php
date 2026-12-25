@@ -8,6 +8,10 @@ $form = $form ?? [];
 $items = $items ?? [];
 $errors = $errors ?? [];
 $itemErrors = $itemErrors ?? [];
+$mode = $mode ?? 'create';
+$action = $action ?? '/invoices';
+$submitLabel = $submitLabel ?? 'Save draft invoice';
+$cancelPath = $cancelPath ?? '/invoices';
 
 if ($items === []) {
     $items = [['description' => '', 'quantity' => '1', 'unit_price' => '']];
@@ -19,14 +23,14 @@ $currency = (string) ($form['currency'] ?? 'USD');
 <div class="space-y-6">
     <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
-            <p class="text-sm font-medium text-gray-500">Invoice builder</p>
-            <p class="mt-1 text-sm text-gray-600">Build a draft invoice with line items, discounts, and tax.</p>
+            <p class="text-sm font-medium text-gray-500"><?= e($mode === 'edit' ? 'Draft editor' : 'Invoice builder') ?></p>
+            <p class="mt-1 text-sm text-gray-600"><?= e($mode === 'edit' ? 'Update this draft invoice before sending it.' : 'Build a draft invoice with line items, discounts, and tax.') ?></p>
         </div>
-        <a href="/invoices" class="inline-flex items-center gap-1.5 text-sm font-semibold text-gray-600 transition hover:text-gray-900">
+        <a href="<?= e($cancelPath) ?>" class="inline-flex items-center gap-1.5 text-sm font-semibold text-gray-600 transition hover:text-gray-900">
             <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
             </svg>
-            Back to invoices
+            <?= e($mode === 'edit' ? 'Back to invoice' : 'Back to invoices') ?>
         </a>
     </div>
 
@@ -47,7 +51,7 @@ $currency = (string) ($form['currency'] ?? 'USD');
             </a>
         </div>
     <?php else: ?>
-        <form id="invoice-form" method="post" action="/invoices" data-currency="<?= e($currency) ?>" data-csrf-token="<?= e($csrfToken) ?>" class="space-y-6">
+        <form id="invoice-form" method="post" action="<?= e($action) ?>" data-currency="<?= e($currency) ?>" data-csrf-token="<?= e($csrfToken) ?>" class="space-y-6">
             <input type="hidden" name="<?= e($csrfFieldName) ?>" value="<?= e($csrfToken) ?>">
 
             <section class="rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 p-6 shadow-sm">
@@ -349,7 +353,7 @@ $currency = (string) ($form['currency'] ?? 'USD');
 
             <div class="sticky bottom-0 z-20 -mx-4 border-t border-gray-200 bg-white/95 px-4 py-3 shadow-[0_-1px_3px_rgba(0,0,0,0.05)] backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
                 <div class="flex flex-wrap items-center justify-end gap-3">
-                    <a href="/invoices" class="inline-flex items-center justify-center rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-sm transition hover:border-gray-300 hover:bg-gray-50">
+                    <a href="<?= e($cancelPath) ?>" class="inline-flex items-center justify-center rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-sm transition hover:border-gray-300 hover:bg-gray-50">
                         Cancel
                     </a>
                     <button
@@ -359,7 +363,7 @@ $currency = (string) ($form['currency'] ?? 'USD');
                         <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
                         </svg>
-                        Save draft invoice
+                        <?= e($submitLabel) ?>
                     </button>
                 </div>
             </div>
