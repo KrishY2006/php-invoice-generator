@@ -62,6 +62,15 @@ final class Config
             $values[$key] = self::readEnvironmentValue($key) ?? $default;
         }
 
+        $appEnv = $values['APP_ENV'];
+        $knownDefaultHash = '$2y$10$.kNh2CqUerBdbCH12A22aeZr9JJ28jIS7N10YtmkDjEceHSbkg25i';
+
+        if ($appEnv !== 'local' && $values['ADMIN_PASSWORD_HASH'] === $knownDefaultHash) {
+            throw new RuntimeException(
+                'Refusing to start with the default ADMIN_PASSWORD_HASH outside APP_ENV=local. Generate a new password hash and set APP_ENV=local only for local development.'
+            );
+        }
+
         return new self($basePath, $values);
     }
 

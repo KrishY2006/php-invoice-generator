@@ -46,6 +46,10 @@ Open `http://localhost:8000` and log in with `ADMIN_EMAIL` and the password matc
 
 AI auto-fill accepts PDF and common image uploads (JPEG, PNG, WebP, GIF) up to 10 MB. CRM sync reads clients by email and creates or updates matching local records.
 
+## Privacy note
+
+AI invoice auto-fill uploads the selected invoice file to Google's Gemini API for extraction. This feature is disabled unless `EXTRACTION_API_KEY` is set.
+
 ## Main routes
 
 | Method | Path | Purpose |
