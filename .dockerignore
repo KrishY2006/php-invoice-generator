@@ -1,0 +1,7 @@
+.env
+.git
+storage/invoices.sqlite
+storage/logos/*
+!storage/logos/.gitkeep
+tests
+vendor

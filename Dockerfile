@@ -1,23 +1,26 @@
 FROM php:8.2-apache
 
 ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
-ENV PORT=10000
 
-RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf /etc/apache2/apache2.conf /etc/apache2/conf-available/*.conf \
-    && a2enmod rewrite \
-    && apt-get update \
+RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         git \
         libfreetype6-dev \
         libjpeg62-turbo-dev \
+        libonig-dev \
         libpng-dev \
         libxml2-dev \
         libzip-dev \
         unzip \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
-    && docker-php-ext-install -j"$(nproc)" gd pdo_sqlite dom xml zip \
+    && docker-php-ext-install -j"$(nproc)" dom gd mbstring pdo_sqlite xml zip \
     && apt-get clean \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && a2enmod rewrite \
+    && sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf /etc/apache2/conf-available/*.conf \
+    && sed -ri -e 's!/var/www/!${APACHE_DOCUMENT_ROOT}!g' -e '/<Directory /,/<\/Directory>/s/AllowOverride None/AllowOverride All/' /etc/apache2/apache2.conf \
+    && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
+    && printf '\ndisplay_errors = Off\nlog_errors = On\nerror_log = /dev/stderr\n' >> "$PHP_INI_DIR/php.ini"
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
@@ -34,4 +37,4 @@ RUN mkdir -p storage/logos \
 
 EXPOSE 10000
 
-CMD ["sh", "-c", "sed -ri \"s/Listen 80/Listen ${PORT:-10000}/\" /etc/apache2/ports.conf /etc/apache2/sites-available/000-default.conf && apache2-foreground"]
+CMD ["sh", "-c", "sed -ri \"s/^Listen 80/Listen ${PORT:-10000}/\" /etc/apache2/ports.conf && sed -ri \"s~<VirtualHost \\*:80>~<VirtualHost *:${PORT:-10000}>~\" /etc/apache2/sites-available/000-default.conf && apache2-foreground"]
